@@ -87,6 +87,27 @@ export function chips(extras, state) {
   return [el("h2", {}, "Also searching (other names)"), el("ul", { class: "chips" }, items), restore].filter(Boolean);
 }
 
+// "Did the extra names help?" for suggestions readers have not yet confirmed.
+export function feedback(verdict, onVote) {
+  const button = (value, text, name) => el("button", {
+    type: "button",
+    class: verdict === value || (verdict === 0 && value === 1) ? "button primary" : "button",
+    "aria-pressed": verdict === value ? "true" : "false",
+    "aria-label": name,
+    "data-vote": value,
+    onclick: () => onVote(value),
+  }, text);
+  return [
+    el("p", {}, "Did the extra names help?"),
+    el("div", { class: "votes" },
+      button(1, "Yes", "Yes, the extra names helped"),
+      button(-1, "No", "No, the extra names did not help")),
+    el("p", { class: "thanks", role: "status" },
+      verdict === 1 ? "Thank you. You can still change your answer."
+        : verdict === -1 ? "Noted. These names will not be added for you again." : ""),
+  ];
+}
+
 export function results(state, page, books, extras = []) {
   const extraNames = extras.map((e) => capitalise(e.word));
   const sort = el("label", { class: "sort" }, "Sort: ",

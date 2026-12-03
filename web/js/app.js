@@ -40,6 +40,28 @@ function show(nodes, announcement = "") {
   $("status").textContent = announcement;
 }
 
+function renderFeedback(names, extras) {
+  const box = $("feedback");
+  const targets = synonyms.api ? synonyms.votable(names, extras) : [];
+  box.hidden = !targets.length;
+  if (box.hidden) return box.replaceChildren();
+  const onVote = async (value) => {
+    const buttons = [...box.querySelectorAll("button")];
+    if (buttons.some((b) => b.disabled)) return;
+    for (const b of buttons) b.disabled = true;
+    try {
+      await synonyms.vote(targets, value);
+      renderFeedback(names, extras);
+      box.querySelector(`[data-vote="${value}"]`)?.focus();
+    } catch (error) {
+      console.warn("vote not saved", error);
+      for (const b of buttons) b.disabled = false;
+      box.querySelector(".thanks").textContent = "Your answer could not be saved. Please try again.";
+    }
+  };
+  box.replaceChildren(...views.feedback(synonyms.verdict(targets), onVote));
+}
+
 function renderNames(extras, state) {
   const box = $("names");
   box.hidden = !extras.length && !state.without.length;
@@ -58,6 +80,7 @@ async function showResults(state, current, books) {
     show(views.results(state, page, books, page.reason ? [] : extras),
       page.reason ? "No results" : `${page.total} sections found, page ${page.page} of ${page.pageCount}${extras.length ? `, also searching ${extras.map((e) => e.word).join(", ")}` : ""}`);
     renderNames(extras, state);
+    renderFeedback(names, page.reason ? [] : extras);
     return page;
   };
   for (const name of names) found.set(name, synonyms.known(name));

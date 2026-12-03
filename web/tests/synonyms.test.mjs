@@ -53,3 +53,37 @@ test("searching Partha with Arjuna widens to sections that only say Arjuna", asy
   assert.ok(wider.results.some((r) => r.matched.every((m) => /arjuna/i.test(m))));
   assert.deepEqual(engine.names("the son partha \"bhishma vow\""), ["partha"]);
 });
+
+test("voting: only unconfirmed names, one verdict, dislikes stay away", async () => {
+  const sent = [];
+  const storage = memory();
+  const reply = (body) => ({ pairs: body.synonyms.map((w) => ({ a: [w, body.term].sort()[0], b: [w, body.term].sort()[1], status: body.vote > 0 ? "confirmed" : "blocked" })) });
+  const service = new Synonyms({ api: "http://w", storage, fetcher: server({ "/feedback": (body) => (sent.push(body), reply(body)) }) });
+  const extras = [
+    { of: "partha", word: "arjuna", source: "llm" },
+    { of: "partha", word: "dhananjaya", source: "confirmed" },
+  ];
+  const targets = service.votable(["partha"], extras);
+  assert.deepEqual(targets, [{ of: "partha", word: "arjuna" }]);
+  assert.equal(service.verdict(targets), 0);
+  await service.vote(targets, 1);
+  assert.deepEqual(sent[0].synonyms, ["arjuna"]);
+  assert.match(sent[0].client, /^[0-9a-f-]{36}$/);
+  assert.deepEqual(service.partners("arjuna"), ["partha"]);
+  // Still votable after confirmation, so the answer can be changed.
+  assert.equal(service.votable(["partha"], [{ of: "partha", word: "arjuna", source: "confirmed" }]).length, 1);
+  await service.vote(targets, -1);
+  assert.equal(service.verdict(targets), -1);
+  assert.equal(sent[1].client, sent[0].client);
+  assert.deepEqual(service.partners("arjuna"), []);
+  service.answers.set("partha", [{ word: "arjuna", source: "cache" }]);
+  assert.deepEqual(service.extras(["partha"]), []);
+  assert.ok(new Synonyms({ storage }).disliked.has("arjuna|partha"));
+});
+
+test("a vote that cannot be saved is reported and not remembered", async () => {
+  const service = new Synonyms({ api: "http://w", fetcher: server({}) });
+  const targets = [{ of: "partha", word: "arjuna" }];
+  await assert.rejects(service.vote(targets, 1));
+  assert.equal(service.verdict(targets), 0);
+});

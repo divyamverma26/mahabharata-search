@@ -139,6 +139,9 @@ mark { background: none; color: inherit; text-decoration: underline 2px var(--sa
 
 .feedback { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-top: 22px; padding: 12px 18px; border: 1px solid var(--line); border-radius: 3px; background: var(--paper); }
 .feedback p { margin: 0; }
+.votes { display: flex; gap: 8px; }
+.feedback .thanks { flex-basis: 100%; font-size: 13px; font-style: italic; color: var(--muted); }
+.feedback .thanks:empty { position: absolute; }
 .button { border: 1px solid var(--line); border-radius: 3px; padding: 5px 18px; background: transparent; color: var(--saffron-deep); font-size: 14px; }
 .button.primary, .button[aria-pressed="true"] { background: var(--saffron-deep); border-color: var(--saffron-deep); color: #fff; }
 

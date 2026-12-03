@@ -1,5 +1,6 @@
 // Routes. Nothing here logs requests, queries or addresses.
 import { capNano } from "./budget.ts";
+import { parseVote, record, threshold, withinVoteLimit } from "./feedback.ts";
 import { fakeModel, haikuModel, type Model } from "./model.ts";
 import { confirmedPairs, expand } from "./synonyms.ts";
 import { WORD, fold, loadVocab } from "./vocab.ts";
@@ -67,6 +68,11 @@ async function pairsBody(db: D1Database, url: URL): Promise<string> {
   return body;
 }
 
+async function forgetPairs(url: URL): Promise<void> {
+  const cache = (globalThis as { caches?: { default?: Cache } }).caches?.default;
+  await cache?.delete(`${url.origin}/synonyms`);
+}
+
 export async function handle(request: Request, env: Env, overrides: Overrides = {}): Promise<Response> {
   const origin = request.headers.get("Origin");
   if (origin && !allowedOrigin(origin, env)) return reply({ error: "origin not allowed" }, 403, {});
@@ -96,18 +102,33 @@ export async function handle(request: Request, env: Env, overrides: Overrides = 
     return new Response(body, { status: 200, headers: { "Content-Type": "application/json", ...headers } });
   }
 
+  const ipHash = async () => {
+    const address = request.headers.get("CF-Connecting-IP") ?? "local";
+    return (await sha256(`${env.HASH_SALT ?? ""}|${address}`)).slice(0, 32);
+  };
+
+  if (request.method === "POST" && path === "/feedback") {
+    const vote = parseVote(await readBody(request));
+    if (!vote) return reply({ error: "bad feedback" }, 400, cors);
+    if (!(await withinVoteLimit(env.DB, await ipHash(), now))) return reply({ error: "too many votes" }, 429, cors);
+    const client = await sha256(`${env.HASH_SALT ?? ""}|client|${vote.client}`);
+    const pairs = await record(env.DB, vote, client, threshold(env.CONFIRM_THRESHOLD), now);
+    if (!pairs.length) return reply({ error: "no such suggestion" }, 404, cors);
+    await forgetPairs(new URL(request.url));
+    return reply({ pairs }, 200, { ...cors, "Cache-Control": "no-store" });
+  }
+
   if (request.method === "POST" && path === "/expand") {
     const body = await readBody(request);
     const term = typeof body?.term === "string" ? fold(body.term) : "";
     if (!WORD.test(term)) return reply({ error: "term must be 2 to 30 letters" }, 400, cors);
-    const address = request.headers.get("CF-Connecting-IP") ?? "local";
     const result = await expand({
       db: env.DB,
       model: overrides.model === undefined ? chooseModel(env) : overrides.model,
       vocab: overrides.vocab ?? (() => loadVocab(env.SITE_URL)),
       cap: capNano(env.BUDGET_USD),
       now,
-      ipHash: (await sha256(`${env.HASH_SALT ?? ""}|${address}`)).slice(0, 32),
+      ipHash: await ipHash(),
     }, term);
     return reply(result, 200, { ...cors, "Cache-Control": "no-store" });
   }

@@ -3,10 +3,14 @@
 // "no extra names".
 
 const STORE_KEY = "confirmed-pairs";
+const CLIENT_KEY = "client-id";
+const DISLIKED_KEY = "disliked-pairs";
 export const REFRESH_MS = 5 * 60 * 1000;
 const TIMEOUT_MS = 10_000;
 const WEIGHT = 0.6;
 const WORD = /^[a-z]{2,30}$/;
+
+export const pairKey = (a, b) => [a, b].sort().join("|");
 
 const validPairs = (list) =>
   Array.isArray(list) ? list.filter((p) => Array.isArray(p) && p.length === 2 && p.every((w) => WORD.test(w))) : [];
@@ -17,6 +21,13 @@ export class Synonyms {
     this.confirmed = new Map();
     this.answers = new Map(); // word -> [{ word, source }]
     this.fetchedAt = 0;
+    this.votes = new Map(); // pair key -> { of, word, vote } for this visit
+    this.disliked = new Set();
+    try {
+      this.disliked = new Set(JSON.parse(storage.getItem(DISLIKED_KEY)).filter((k) => typeof k === "string"));
+    } catch {
+      // Nothing disliked yet, or storage is unavailable.
+    }
     try {
       this.index(validPairs(JSON.parse(storage.getItem(STORE_KEY)).pairs));
     } catch {
@@ -53,14 +64,18 @@ export class Synonyms {
       const before = JSON.stringify([...this.confirmed]);
       this.index(pairs);
       this.answers.clear();
-      try {
-        this.storage.setItem(STORE_KEY, JSON.stringify({ pairs }));
-      } catch {
-        // Kept in memory only.
-      }
+      this.save(STORE_KEY, { pairs });
       return before !== JSON.stringify([...this.confirmed]);
     } catch {
       return false;
+    }
+  }
+
+  save(key, value) {
+    try {
+      this.storage.setItem(key, JSON.stringify(value));
+    } catch {
+      // Kept in memory only.
     }
   }
 
@@ -98,11 +113,81 @@ export class Synonyms {
     const out = [];
     for (const name of names) {
       for (const { word, source } of found.get(name) || this.known(name)) {
-        if (skip.has(word)) continue;
+        if (skip.has(word) || this.disliked.has(pairKey(name, word))) continue;
         skip.add(word);
         out.push({ word, source, of: name, weight: WEIGHT });
       }
     }
     return out;
+  }
+
+  // A random id for this browser; the Worker stores only a hash of it.
+  clientId() {
+    if (!this.client) {
+      try {
+        this.client = this.storage.getItem(CLIENT_KEY);
+      } catch {
+        // Fall through to a new id.
+      }
+      if (!this.client) {
+        this.client = crypto.randomUUID();
+        try {
+          this.storage.setItem(CLIENT_KEY, this.client);
+        } catch {
+          // Lasts for this visit only.
+        }
+      }
+    }
+    return this.client;
+  }
+
+  // Pairs a reader can judge: unconfirmed names on screen, plus any they have
+  // already voted on for these words (so they can change their mind).
+  votable(names, extras) {
+    const targets = new Map();
+    for (const { of, word, source } of extras) {
+      if (source !== "confirmed") targets.set(pairKey(of, word), { of, word });
+    }
+    for (const [key, { of, word }] of this.votes) if (names.includes(of)) targets.set(key, { of, word });
+    return [...targets.values()];
+  }
+
+  // 1, -1, or 0 when the targets have not all been given the same vote.
+  verdict(targets) {
+    const given = new Set(targets.map(({ of, word }) => this.votes.get(pairKey(of, word))?.vote ?? 0));
+    return given.size === 1 ? [...given][0] : 0;
+  }
+
+  async vote(targets, value) {
+    const byName = new Map();
+    for (const { of, word } of targets) byName.set(of, [...(byName.get(of) || []), word]);
+    for (const [term, synonyms] of byName) {
+      const body = await this.request("/feedback", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ term, synonyms, vote: value, client: this.clientId() }),
+      });
+      for (const word of synonyms) {
+        const key = pairKey(term, word);
+        this.votes.set(key, { of: term, word, vote: value });
+        if (value < 0) this.disliked.add(key);
+        else this.disliked.delete(key);
+      }
+      this.apply(Array.isArray(body.pairs) ? body.pairs : []);
+    }
+    this.save(DISLIKED_KEY, [...this.disliked]);
+  }
+
+  // Take the new status at once rather than wait for the shared list to expire.
+  apply(states) {
+    const keys = new Set([...this.confirmed].flatMap(([a, list]) => list.map((b) => pairKey(a, b))));
+    for (const { a, b, status } of states) {
+      if (!WORD.test(a) || !WORD.test(b)) continue;
+      if (status === "confirmed") keys.add(pairKey(a, b));
+      else keys.delete(pairKey(a, b));
+    }
+    const pairs = [...keys].map((k) => k.split("|"));
+    this.index(pairs);
+    this.save(STORE_KEY, { pairs });
   }
 }
