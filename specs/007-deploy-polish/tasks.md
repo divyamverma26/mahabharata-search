@@ -9,7 +9,7 @@
 
 ## Phase 3: US1 Publish (P1)
 - [x] T004 [US1] Workflow in `.github/workflows/deploy.yml`
-- [ ] T005 [US1] Enable Pages, merge to main, check the published site; `specs/007-deploy-polish/results.md`
+- [x] T005 [US1] Enable Pages, merge to main, check the published site; `specs/007-deploy-polish/results.md`
 
 ## Dependencies
 T001-T004 → T005.
