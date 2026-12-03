@@ -5,7 +5,10 @@ import { createTerms, prefixOf, tokensWithOffsets } from "./text.js";
 
 export const PAGE_SIZE = 10;
 
-const better = (a, b) => a.score > b.score || (a.score === b.score && a.id < b.id);
+const ORDERS = {
+  relevance: (a, b) => a.score > b.score || (a.score === b.score && a.id < b.id),
+  order: (a, b) => a.id < b.id,
+};
 
 export class SearchEngine {
   constructor(store) {
@@ -81,7 +84,7 @@ export class SearchEngine {
     return scores;
   }
 
-  async search(query, { page = 1, pageSize = PAGE_SIZE, book = null, extra = [] } = {}) {
+  async search(query, { page = 1, pageSize = PAGE_SIZE, book = null, extra = [], sort = "relevance" } = {}) {
     const empty = (reason, rest = {}) => ({
       query, reason, total: 0, page: 1, pageCount: 0, missing: [],
       dropSuggestion: null, results: [], keys: [], ...rest,
@@ -98,7 +101,7 @@ export class SearchEngine {
     if (!scores.size) {
       return empty("none", { missing, dropSuggestion: this.dropSuggestion(lists) });
     }
-    return this.present(query, scores, new Set(wanted.map((w) => w.term)), { page, pageSize, missing });
+    return this.present(query, scores, new Set(wanted.map((w) => w.term)), { page, pageSize, missing, sort });
   }
 
   // The word that matches nothing, or failing that the rarest one.
@@ -108,12 +111,12 @@ export class SearchEngine {
     return own.reduce((a, b) => (b.postings.length < a.postings.length ? b : a)).entry.typed;
   }
 
-  async present(query, scores, keys, { page, pageSize, missing }) {
+  async present(query, scores, keys, { page, pageSize, missing, sort }) {
     const total = scores.size;
     const pageCount = Math.ceil(total / pageSize);
     const current = Math.min(Math.max(1, Math.trunc(page) || 1), pageCount);
     const candidates = Array.from(scores, ([id, score]) => ({ id, score }));
-    const best = topK(candidates, current * pageSize, better).slice((current - 1) * pageSize);
+    const best = topK(candidates, current * pageSize, ORDERS[sort] || ORDERS.relevance).slice((current - 1) * pageSize);
     const results = await Promise.all(best.map(async ({ id, score }) => {
       const section = await this.section(id);
       const cut = snippet(section.text, keys, this.terms);

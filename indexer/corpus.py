@@ -49,7 +49,7 @@ def paragraphs(lines):
     return result
 
 
-LEADING_NOTE = re.compile(r"^[\"'\s]*\([^)]*\)\s*")
+LEADING_NOTE = re.compile(r"^[\"'\s]*(?:\[[^\]]*\]|\([^)]*\))\s*")
 
 
 def title_of(text):

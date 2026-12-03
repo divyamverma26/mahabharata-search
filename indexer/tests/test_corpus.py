@@ -62,6 +62,7 @@ def test_sections_books_and_exclusions():
 
 def test_title_skips_notes_and_attribution():
     assert corpus.title_of("(Paushya Parva) Sauti said, 'The first line.'") == "The first line"
+    assert corpus.title_of("[(Bhagavad Gita Chapter X)] \"The Holy One said, 'Once more.") == "The Holy One said, 'Once more"
     assert corpus.title_of("one two three four five six seven eight nine ten") == (
         "One two three four five six seven eight nine…")
 

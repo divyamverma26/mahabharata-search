@@ -70,3 +70,9 @@ test("sections can be read by id", async () => {
   assert.equal(first.bookName, "Adi Parva");
   assert.equal(await engine.section(-1), null);
 });
+
+test("reading order sorts by position in the epic", async () => {
+  const page = await engine.search("arjuna", { sort: "order" });
+  const ids = page.results.map((r) => r.id);
+  assert.deepEqual(ids, [...ids].sort((a, b) => a - b));
+});
