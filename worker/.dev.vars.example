@@ -1,0 +1,4 @@
+# Copy to .dev.vars for local development. The fake model spends nothing.
+FAKE_MODEL="1"
+SITE_URL="http://127.0.0.1:8123"
+HASH_SALT="local-development-only"

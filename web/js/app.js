@@ -1,7 +1,9 @@
 import { attachSuggestions } from "./combobox.js";
 import { SearchEngine } from "./engine.js";
 import { loadRecent, parseHash, saveRecent, toHash } from "./state.js";
+import { synonymApi } from "./config.js";
 import { Store, httpReader } from "./store.js";
+import { Synonyms } from "./synonyms.js";
 import { el } from "./dom.js";
 import * as views from "./views.js";
 
@@ -20,6 +22,8 @@ const storage = (() => {
   }
 })();
 
+const synonyms = new Synonyms({ api: synonymApi(location.hostname), storage });
+
 async function start() {
   let version = "";
   const candidate = new SearchEngine(new Store(httpReader(base, () => version)));
@@ -34,6 +38,44 @@ async function start() {
 function show(nodes, announcement = "") {
   $("content").replaceChildren(...nodes);
   $("status").textContent = announcement;
+}
+
+function renderNames(extras, state) {
+  const box = $("names");
+  box.hidden = !extras.length && !state.without.length;
+  box.replaceChildren(...(box.hidden ? [] : views.chips(extras, state)));
+}
+
+// Plain results (with whatever is already known) first; names that need the
+// Worker arrive later and re-rank the same page.
+async function showResults(state, current, books) {
+  const names = engine.names(state.q);
+  const found = new Map();
+  const draw = async () => {
+    const extras = synonyms.extras(names, state.without, found);
+    const page = await engine.search(state.q, { page: state.page, book: state.book, sort: state.sort, extra: extras });
+    if (!current()) return null;
+    show(views.results(state, page, books, page.reason ? [] : extras),
+      page.reason ? "No results" : `${page.total} sections found, page ${page.page} of ${page.pageCount}${extras.length ? `, also searching ${extras.map((e) => e.word).join(", ")}` : ""}`);
+    renderNames(extras, state);
+    return page;
+  };
+  for (const name of names) found.set(name, synonyms.known(name));
+  const page = await draw();
+  if (!page) return;
+  if (!page.reason) saveRecent(storage, state.q);
+
+  const waiting = synonyms.unresolved(names);
+  if (!waiting.length) return;
+  Promise.all(waiting.map(async (name) => found.set(name, await synonyms.ask(name))))
+    .then(async () => {
+      if (!current() || !waiting.some((n) => found.get(n).length)) return;
+      // Redrawing must not throw a keyboard reader off their place.
+      const focused = $("content").contains(document.activeElement);
+      await draw();
+      if (focused && current()) $("content").querySelector("h2")?.focus({ preventScroll: true });
+    })
+    .catch((error) => console.warn("extra names unavailable", error));
 }
 
 function renderRecent() {
@@ -64,18 +106,15 @@ async function render({ focus = false } = {}) {
       const section = await engine.section(state.read);
       if (!current()) return;
       if (!section) return show(views.welcome());
-      const matchers = engine.matchers(state.q);
+      const matchers = engine.matchers(state.q, synonyms.extras(engine.names(state.q), state.without));
       show(views.reading(state, section, (text) => engine.highlight(text, matchers), N),
         `${section.bookName}, section ${section.label}`);
     } else if (state.view) {
       const panel = { books: () => views.bookList(books), characters: views.characterList, about: views.about };
       show(panel[state.view]());
     } else if (state.q.trim()) {
-      const page = await engine.search(state.q, { page: state.page, book: state.book, sort: state.sort });
+      await showResults(state, current, books);
       if (!current()) return;
-      show(views.results(state, page, books),
-        page.reason ? "No results" : `${page.total} sections found, page ${page.page} of ${page.pageCount}`);
-      if (!page.reason) saveRecent(storage, state.q);
     } else {
       show(views.welcome());
     }
@@ -103,7 +142,7 @@ const combobox = attachSuggestions({
   list: $("suggestions"),
   words: () => suggestions,
   isName: (word) => engine?.terms.isName(word) ?? false,
-  namesFor: () => [],
+  namesFor: (word) => synonyms.partners(word),
   choose: () => $("search-form").requestSubmit(),
 });
 
@@ -129,5 +168,9 @@ $("content").addEventListener("change", (event) => {
 });
 
 window.addEventListener("hashchange", () => render({ focus: true }));
+// Confirmed names are refreshed on opening the page and every five minutes after.
+const refreshNames = () => synonyms.refresh().then((changed) => { if (changed) render(); });
+setInterval(refreshNames, 5 * 60 * 1000 + 1000);
+refreshNames();
 renderRecent();
 render();

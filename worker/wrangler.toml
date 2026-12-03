@@ -1,0 +1,23 @@
+name = "mahabharata-synonyms"
+main = "src/index.ts"
+compatibility_date = "2026-11-01"
+send_metrics = false
+
+[[d1_databases]]
+binding = "DB"
+database_name = "mahabharata-synonyms"
+# Replace with the id printed by: npx wrangler d1 create mahabharata-synonyms
+database_id = "00000000-0000-0000-0000-000000000000"
+migrations_dir = "migrations"
+
+[vars]
+SITE_URL = "https://divyamverma26.github.io/mahabharata-search"
+ALLOWED_ORIGIN = "https://divyamverma26.github.io"
+# Total lifetime Haiku spend in US dollars. The code never allows more than 2.
+BUDGET_USD = "2"
+# Net likes needed to confirm a pair: 1 for the demo, 3 is safer once public.
+CONFIRM_THRESHOLD = "1"
+
+# Secrets, never in this file:
+#   npx wrangler secret put ANTHROPIC_API_KEY
+#   npx wrangler secret put HASH_SALT

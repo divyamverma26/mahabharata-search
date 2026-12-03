@@ -69,7 +69,26 @@ function explanation(page, state) {
   return out;
 }
 
-export function results(state, page, books, extraNames = []) {
+const capitalise = (w) => w[0].toUpperCase() + w.slice(1);
+
+// The "also searching" note on the left page: one removable chip per name.
+export function chips(extras, state) {
+  const items = extras.map(({ word, source }) => {
+    const fresh = source !== "confirmed";
+    return el("li", {}, el("a", {
+      class: fresh ? "chip new" : "chip",
+      href: toHash({ ...state, without: [...state.without, word], page: 1, read: null }),
+      "aria-label": `Stop searching ${capitalise(word)}${fresh ? " (new, unconfirmed suggestion)" : ""}`,
+    }, `${capitalise(word)}${fresh ? " \u00b7 new" : ""} \u00d7`));
+  });
+  const restore = state.without.length
+    ? el("p", { class: "restore" }, el("a", { href: toHash({ ...state, without: [], page: 1 }) }, "Bring removed names back"))
+    : null;
+  return [el("h2", {}, "Also searching (other names)"), el("ul", { class: "chips" }, items), restore].filter(Boolean);
+}
+
+export function results(state, page, books, extras = []) {
+  const extraNames = extras.map((e) => capitalise(e.word));
   const sort = el("label", { class: "sort" }, "Sort: ",
     el("select", { id: "sort" },
       el("option", { value: "relevance", selected: state.sort === "relevance" }, "relevance"),

@@ -102,6 +102,9 @@ h1::first-letter { float: left; font-size: 2.25em; line-height: .9; margin: .02e
 .chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0; list-style: none; }
 .chip { border: 1px solid var(--line); border-radius: 3px; background: var(--cream); padding: 3px 10px; font-size: 14px; }
 .chip.new { border: 1px dashed var(--saffron-deep); background: var(--paper); }
+a.chip { display: inline-block; color: var(--ink); text-decoration: none; }
+a.chip:hover { border-color: var(--saffron-deep); }
+.restore { margin: 8px 0 0; font-size: 13px; }
 
 .recent { margin: 28px 0 0; font-style: italic; color: var(--muted); }
 .recent a { color: inherit; text-decoration: none; }

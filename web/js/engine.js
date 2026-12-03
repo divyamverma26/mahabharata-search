@@ -165,6 +165,12 @@ export class SearchEngine {
     };
   }
 
+  // The unquoted words of a query that are names, as typed forms of them.
+  names(query) {
+    const { words } = this.parse(query);
+    return [...new Set(words.map((w) => w.token).filter((t) => this.terms.isName(t)))];
+  }
+
   // What to mark in a section opened from this query.
   matchers(query, extra = []) {
     const { wanted, phrases } = this.parse(query, extra);
