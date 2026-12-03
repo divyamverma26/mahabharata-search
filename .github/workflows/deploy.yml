@@ -1,0 +1,71 @@
+name: test and deploy
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+      - name: Indexer tests
+        run: |
+          python -m pip install --quiet "pytest>=8,<10"
+          python -m pytest indexer -q
+      - name: Build the index and site (fails on budgets or fixed queries)
+        run: python -m indexer --corpus corpus --out site --web web
+      - name: Web tests
+        run: npm test
+        working-directory: web
+      - name: Worker type check and tests
+        run: |
+          npm ci --no-fund --no-audit
+          npm run typecheck
+          npm test
+        working-directory: worker
+      - name: Point the site at the synonym Worker
+        if: vars.SYNONYM_API != ''
+        env:
+          SYNONYM_API: ${{ vars.SYNONYM_API }}
+        run: |
+          python - <<'PY'
+          import os, re, pathlib
+          url = os.environ["SYNONYM_API"].rstrip("/")
+          if not re.fullmatch(r"https://[a-z0-9.-]+", url):
+              raise SystemExit("SYNONYM_API must look like https://name.example.workers.dev")
+          path = pathlib.Path("site/js/config.js")
+          text = path.read_text()
+          assert 'DEPLOYED_API = ""' in text
+          path.write_text(text.replace('DEPLOYED_API = ""', f'DEPLOYED_API = "{url}"'))
+          PY
+      - if: github.ref == 'refs/heads/main'
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: site
+
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    environment:
+      name: github-pages
+      url: ${{ steps.pages.outputs.page_url }}
+    steps:
+      - id: pages
+        uses: actions/deploy-pages@v5

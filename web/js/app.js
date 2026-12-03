@@ -177,6 +177,15 @@ $("search-form").addEventListener("submit", (event) => {
   go({ q, page: 1, read: null, view: null, without: [] });
 });
 
+// The address hash holds the search, so the skip link must not replace it.
+document.querySelector(".skip").addEventListener("click", (event) => {
+  event.preventDefault();
+  $("right-page").focus();
+});
+
+// A cache for index files; everything works without it.
+navigator.serviceWorker?.register(new URL("sw.js", base)).catch((error) => console.warn("no offline cache", error));
+
 $("shelf").addEventListener("click", (event) => {
   const spine = event.target.closest("[data-book]");
   if (!spine) return;
