@@ -1,0 +1,10 @@
+.venv/
+__pycache__/
+*.pyc
+node_modules/
+site/
+.wrangler/
+.dev.vars
+.env
+.claude/settings.local.json
+.pytest_cache/
