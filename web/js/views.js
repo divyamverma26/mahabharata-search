@@ -55,7 +55,11 @@ function explanation(page, state) {
     return [message("Those are all very common words. Add a name, a place or an event.")];
   }
   const out = [message(`Nothing in ${state.book ? "this book" : "the epic"} matches that.`)];
-  if (page.dropSuggestion) {
+  if (page.phraseNotFound) {
+    const loose = state.q.replace(/["\u201c\u201d]/g, "");
+    out.push(message("Those words never stand together like that. ",
+      el("a", { href: toHash({ ...state, q: loose, page: 1 }) }, "Search them without quotes"), "."));
+  } else if (page.dropSuggestion) {
     const shorter = state.q.split(/\s+/).filter((w) => !w.includes(page.dropSuggestion)).join(" ");
     out.push(message("Try dropping ", el("a", { href: toHash({ ...state, q: shorter, page: 1 }) },
       `“${page.dropSuggestion}”`), "."));
@@ -70,7 +74,7 @@ export function results(state, page, books, extraNames = []) {
     el("select", { id: "sort" },
       el("option", { value: "relevance", selected: state.sort === "relevance" }, "relevance"),
       el("option", { value: "order", selected: state.sort === "order" }, "reading order")));
-  const out = [label("The findings"), head(`Results for “${state.q}”`, page.total ? sort : null)];
+  const out = [label("The findings"), head(`Results for “${state.q.replace(/^["“]|["”]$/g, "")}”`, page.total ? sort : null)];
   if (extraNames.length) out.push(el("p", { class: "note" }, `also matched ${extraNames.join(", ")}`));
   out.push(filterNote(state, books));
   if (page.reason) return out.concat(explanation(page, state)).filter(Boolean);

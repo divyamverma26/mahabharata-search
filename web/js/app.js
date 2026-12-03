@@ -1,3 +1,4 @@
+import { attachSuggestions } from "./combobox.js";
 import { SearchEngine } from "./engine.js";
 import { loadRecent, parseHash, saveRecent, toHash } from "./state.js";
 import { Store, httpReader } from "./store.js";
@@ -8,6 +9,7 @@ const $ = (id) => document.getElementById(id);
 const base = new URL("../", import.meta.url).href;
 
 let engine;
+let suggestions = null; // [[word, sections]] once loaded
 let latest = 0; // guards against a slow earlier search replacing a newer one
 
 const storage = (() => {
@@ -23,6 +25,10 @@ async function start() {
   const candidate = new SearchEngine(new Store(httpReader(base, () => version)));
   version = (await candidate.load()).version;
   engine = candidate;
+  // Autocomplete is a convenience: searching works if this never arrives.
+  candidate.store.json("index/suggest.json")
+    .then((list) => { suggestions = list; })
+    .catch((error) => console.warn("suggestions unavailable", error));
 }
 
 function show(nodes, announcement = "") {
@@ -58,8 +64,8 @@ async function render({ focus = false } = {}) {
       const section = await engine.section(state.read);
       if (!current()) return;
       if (!section) return show(views.welcome());
-      const keys = engine.parse(state.q).wanted.map((w) => w.term);
-      show(views.reading(state, section, (text) => engine.highlight(text, keys), N),
+      const matchers = engine.matchers(state.q);
+      show(views.reading(state, section, (text) => engine.highlight(text, matchers), N),
         `${section.bookName}, section ${section.label}`);
     } else if (state.view) {
       const panel = { books: () => views.bookList(books), characters: views.characterList, about: views.about };
@@ -92,8 +98,18 @@ function go(changes) {
   else location.hash = hash;
 }
 
+const combobox = attachSuggestions({
+  input: $("q"),
+  list: $("suggestions"),
+  words: () => suggestions,
+  isName: (word) => engine?.terms.isName(word) ?? false,
+  namesFor: () => [],
+  choose: () => $("search-form").requestSubmit(),
+});
+
 $("search-form").addEventListener("submit", (event) => {
   event.preventDefault();
+  combobox.close();
   const q = $("q").value.trim();
   $("q").blur();
   go({ q, page: 1, read: null, view: null, without: [] });

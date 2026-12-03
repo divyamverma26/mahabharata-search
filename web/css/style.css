@@ -91,6 +91,12 @@ h1::first-letter { float: left; font-size: 2.25em; line-height: .9; margin: .02e
 .field svg { flex: none; }
 .field button { border: 0; border-radius: 3px; padding: 8px 18px; background: var(--saffron-deep); color: #fff; font-size: 16px; }
 
+#search-form { position: relative; }
+.suggestions { position: absolute; z-index: 3; left: 0; right: 0; margin: 2px 0 0; padding: 4px 0; list-style: none; background: var(--paper); border: 1px solid var(--line); border-radius: 3px; box-shadow: 0 12px 24px rgba(59, 47, 42, .18); }
+.suggestions li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; padding: 7px 16px; cursor: pointer; }
+.suggestions li:hover, .suggestions li[aria-selected="true"] { background: var(--cream); box-shadow: inset 3px 0 0 var(--saffron-deep); }
+.suggestions small { color: var(--muted); font-style: italic; }
+
 .names { margin-top: 30px; padding: 14px 18px 10px; border-left: 3px solid var(--saffron); background: rgba(240, 138, 36, .1); }
 .names h2 { margin: 0 0 10px; font: 700 11px var(--sans); letter-spacing: .12em; text-transform: uppercase; color: #8f3f05; }
 .chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0; list-style: none; }
@@ -188,3 +194,8 @@ mark { background: none; color: inherit; text-decoration: underline 2px var(--sa
   .spine { transition: translate .15s; }
   .spine:hover { translate: 0 -5px; }
 }
+
+/* The underline is the search field's focus mark; headings get focus only from script. */
+.field input:focus-visible { outline: none; }
+.field input::-webkit-search-cancel-button { display: none; }
+.head h2:focus, .head h2:focus-visible { outline: none; }

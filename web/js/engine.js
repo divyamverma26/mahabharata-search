@@ -1,7 +1,9 @@
 import { idf, termScore } from "./bm25.js";
 import { topK } from "./heap.js";
-import { highlight, snippet } from "./snippet.js";
-import { createTerms, prefixOf, tokensWithOffsets } from "./text.js";
+import { matchPhrase, splitQuery } from "./phrase.js";
+import { decodeBlock, parseShard } from "./positions.js";
+import { WINDOW, highlight, snippet } from "./snippet.js";
+import { createTerms, prefixOf, tokenize, tokensWithOffsets } from "./text.js";
 
 export const PAGE_SIZE = 10;
 
@@ -34,6 +36,22 @@ export class SearchEngine {
     return Object.hasOwn(entries, term) ? entries[term] : [];
   }
 
+  async positions(term) {
+    const shard = this.shardFor(term);
+    if (shard === null) return new Map();
+    const path = `index/pos/${shard}.bin`;
+    const blocks = await this.store.load(path, parseShard);
+    return decodeBlock(blocks.get(term));
+  }
+
+  // One pseudo-term per quoted phrase: how often it occurs in each section.
+  async phraseList({ typed, keys }) {
+    const words = await Promise.all(keys.map((term) => this.positions(term)));
+    const found = matchPhrase(words);
+    const postings = Array.from(found, ([id, starts]) => [id, starts.length]).sort((a, b) => a[0] - b[0]);
+    return { entry: { typed, weight: 1, own: false, phrase: true }, postings };
+  }
+
   bookOf(id) {
     return this.meta.books.find((b) => id >= b.start && id < b.start + b.count);
   }
@@ -46,10 +64,14 @@ export class SearchEngine {
     return { ...found, bookName: this.bookOf(id).name };
   }
 
-  // Reader words (weight 1) followed by extras; each term counts once.
+  // Quoted phrases, then reader words (weight 1) and extras; each term counts once.
   parse(query, extra = []) {
-    const words = tokensWithOffsets(query).map((t) => ({
-      typed: query.slice(t.start, t.end), token: t.token,
+    const split = splitQuery(query);
+    const phrases = split.phrases
+      .map((typed) => ({ typed, keys: tokenize(typed).map((t) => this.terms.term(t)) }))
+      .filter((p) => p.keys.length);
+    const words = tokensWithOffsets(split.rest).map((t) => ({
+      typed: split.rest.slice(t.start, t.end), token: t.token,
     }));
     const wanted = new Map();
     for (const { typed, token } of words) {
@@ -66,7 +88,7 @@ export class SearchEngine {
         }
       }
     }
-    return { words, wanted: [...wanted.values()] };
+    return { words, phrases, wanted: [...wanted.values()] };
   }
 
   score(lists, book) {
@@ -87,21 +109,32 @@ export class SearchEngine {
   async search(query, { page = 1, pageSize = PAGE_SIZE, book = null, extra = [], sort = "relevance" } = {}) {
     const empty = (reason, rest = {}) => ({
       query, reason, total: 0, page: 1, pageCount: 0, missing: [],
-      dropSuggestion: null, results: [], keys: [], ...rest,
+      dropSuggestion: null, phraseNotFound: false, results: [], keys: [], phrases: [], ...rest,
     });
-    const { words, wanted } = this.parse(query, extra);
-    if (!words.length) return empty("empty");
-    if (!wanted.length) return empty("stopwords");
+    const { words, wanted, phrases } = this.parse(query, extra);
+    if (!words.length && !phrases.length) return empty("empty");
+    if (!wanted.length && !phrases.length) return empty("stopwords");
 
-    const lists = await Promise.all(
-      wanted.map(async (entry) => ({ entry, postings: await this.postings(entry.term) })),
-    );
+    const [lists, quoted] = await Promise.all([
+      Promise.all(wanted.map(async (entry) => ({ entry, postings: await this.postings(entry.term) }))),
+      Promise.all(phrases.map((p) => this.phraseList(p))),
+    ]);
     const missing = lists.filter((l) => l.entry.own && !l.postings.length).map((l) => l.entry.typed);
-    const scores = this.score(lists, book);
-    if (!scores.size) {
-      return empty("none", { missing, dropSuggestion: this.dropSuggestion(lists) });
+    const scores = this.score([...lists, ...quoted], book);
+    // With phrases, only sections holding every phrase remain; other words just rank them.
+    for (const { postings } of quoted) {
+      const holding = new Set(postings.map(([id]) => id));
+      for (const id of scores.keys()) if (!holding.has(id)) scores.delete(id);
     }
-    return this.present(query, scores, new Set(wanted.map((w) => w.term)), { page, pageSize, missing, sort });
+    if (!scores.size) {
+      return empty("none", {
+        missing,
+        phraseNotFound: phrases.length > 0,
+        dropSuggestion: phrases.length ? null : this.dropSuggestion(lists),
+      });
+    }
+    const matchers = { keys: wanted.map((w) => w.term), phrases: phrases.map((p) => p.keys) };
+    return this.present(query, scores, matchers, { page, pageSize, missing, sort });
   }
 
   // The word that matches nothing, or failing that the rarest one.
@@ -111,7 +144,7 @@ export class SearchEngine {
     return own.reduce((a, b) => (b.postings.length < a.postings.length ? b : a)).entry.typed;
   }
 
-  async present(query, scores, keys, { page, pageSize, missing, sort }) {
+  async present(query, scores, { keys, phrases }, { page, pageSize, missing, sort }) {
     const total = scores.size;
     const pageCount = Math.ceil(total / pageSize);
     const current = Math.min(Math.max(1, Math.trunc(page) || 1), pageCount);
@@ -119,7 +152,7 @@ export class SearchEngine {
     const best = topK(candidates, current * pageSize, ORDERS[sort] || ORDERS.relevance).slice((current - 1) * pageSize);
     const results = await Promise.all(best.map(async ({ id, score }) => {
       const section = await this.section(id);
-      const cut = snippet(section.text, keys, this.terms);
+      const cut = snippet(section.text, new Set(keys), this.terms, WINDOW, phrases);
       return {
         id, score, book: section.book, bookName: section.bookName,
         label: section.label, title: section.title,
@@ -128,11 +161,17 @@ export class SearchEngine {
     }));
     return {
       query, reason: null, total, page: current, pageCount, missing,
-      dropSuggestion: null, results, keys: [...keys],
+      dropSuggestion: null, phraseNotFound: false, results, keys, phrases,
     };
   }
 
-  highlight(text, keys) {
-    return highlight(text, new Set(keys), this.terms);
+  // What to mark in a section opened from this query.
+  matchers(query, extra = []) {
+    const { wanted, phrases } = this.parse(query, extra);
+    return { keys: wanted.map((w) => w.term), phrases: phrases.map((p) => p.keys) };
+  }
+
+  highlight(text, { keys, phrases = [] }) {
+    return highlight(text, new Set(keys), this.terms, phrases);
   }
 }
