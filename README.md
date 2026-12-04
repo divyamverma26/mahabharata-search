@@ -6,6 +6,10 @@ browser on static files.
 
 **Live:** https://divyamverma26.github.io/mahabharata-search/
 
+The synonym Worker is deployed and connected, but its secrets are not set yet, so it asks
+Claude nothing and costs nothing. To switch synonyms on, do steps 1 and 4 under
+[Deploy the synonym Worker](#deploy-the-synonym-worker).
+
 ## What is hand-written
 
 - Tokenizer and Porter stemmer (Python and JavaScript, checked word for word against each other)

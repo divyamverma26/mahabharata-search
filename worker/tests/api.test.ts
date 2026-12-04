@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import test from "node:test";
 import { CEILING_NANO, RESERVE_NANO, costNano } from "../src/budget.ts";
 import { handle, type Env, type Overrides } from "../src/app.ts";
@@ -80,6 +81,14 @@ test("daily and per-address caps stop calls", async () => {
   for (let i = 0; i < 20; i++) await t.expand("bow", "2.2.2.2");
   assert.equal((await t.expand("partha", "2.2.2.2")).limited, "ip");
   assert.equal((await t.expand("partha", "3.3.3.3")).source, "llm");
+});
+
+test("without HASH_SALT an address is still never stored as a guessable hash", async () => {
+  const s = setup();
+  await s.expand("bow", "4.4.4.4");
+  const { key } = s.sqlite.prepare("SELECT key FROM counters WHERE key LIKE 'ip:%'").get() as { key: string };
+  const unsalted = createHash("sha256").update("|4.4.4.4").digest("hex").slice(0, 32);
+  assert.ok(!key.includes(unsalted));
 });
 
 test("two readers asking together cause one call", async () => {

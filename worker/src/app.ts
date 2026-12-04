@@ -26,6 +26,12 @@ const LOCAL = /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/;
 const MAX_BODY = 2_000;
 const EDGE_SECONDS = 300;
 
+// Until HASH_SALT is set, addresses are salted with a random value that is only
+// held in memory: an unsalted hash of an address is easy to reverse. Per-address
+// limits then reset whenever the Worker restarts.
+let spare = "";
+const spareSalt = () => (spare ||= crypto.randomUUID());
+
 function chooseModel(env: Env): Model | null {
   if (env.FAKE_MODEL === "1") return fakeModel;
   return env.ANTHROPIC_API_KEY ? haikuModel(env.ANTHROPIC_API_KEY) : null;
@@ -104,7 +110,7 @@ export async function handle(request: Request, env: Env, overrides: Overrides = 
 
   const ipHash = async () => {
     const address = request.headers.get("CF-Connecting-IP") ?? "local";
-    return (await sha256(`${env.HASH_SALT ?? ""}|${address}`)).slice(0, 32);
+    return (await sha256(`${env.HASH_SALT || spareSalt()}|${address}`)).slice(0, 32);
   };
 
   if (request.method === "POST" && path === "/feedback") {

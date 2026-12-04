@@ -9,4 +9,14 @@
 - Tests: 45 pytest, 48 web and 21 Worker tests passed.
 
 Not verified: first-result time over a real 4G connection, a real screen reader, other
-browsers, and the synonym Worker on Cloudflare (not deployed). No GIF in the README yet.
+browsers, and a real Haiku call. No GIF in the README yet.
+
+## Synonym Worker on Cloudflare (2026-12-04)
+
+- Deployed with a D1 database (schema applied, spend ledger 0) at
+  https://mahabharata-synonyms.mahabharata-search-worker.workers.dev and connected to the site
+  through the `SYNONYM_API` repository variable.
+- No secrets set: `/synonyms` returned an empty list, `/expand` returned no names, and another
+  site's origin got 403.
+- Until `HASH_SALT` is set, addresses are salted with a random in-memory value (22 Worker tests
+  pass).

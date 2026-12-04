@@ -6,8 +6,8 @@ send_metrics = false
 [[d1_databases]]
 binding = "DB"
 database_name = "mahabharata-synonyms"
-# Replace with the id printed by: npx wrangler d1 create mahabharata-synonyms
-database_id = "00000000-0000-0000-0000-000000000000"
+# The id printed by: npx wrangler d1 create mahabharata-synonyms (not a secret)
+database_id = "cfa800b9-7b48-456d-9d14-abfbe850d0c7"
 migrations_dir = "migrations"
 
 [vars]
